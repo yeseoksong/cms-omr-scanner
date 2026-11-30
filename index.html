@@ -240,7 +240,7 @@
 <div class="app-shell">
   <header class="topbar">
     <div class="brand">
-      <span>📷 CMS 직통 실시간 OMR 스캐너 <small style="opacity:0.75; font-size:10px; font-weight:700;">v2.6</small></span>
+      <span>📷 CMS 직통 실시간 OMR 스캐너 <small style="opacity:0.75; font-size:10px; font-weight:700;">v2.7</small></span>
       <span id="seasonBadge" class="pill">iframe 없음 · 전 기기 지원</span>
       <span id="syncBadge" class="pill ok" style="display:none;">출석부 실시간 연동</span>
     </div>
@@ -844,11 +844,12 @@
     if (!rawStr || rawStr.indexOf("CMSOMR|") !== 0) return null;
     const parts = rawStr.split("|");
     if (parts.length < 6) return null;
-    if (parts[1] === "W" || parts[1] === "W2") {
+    if (parts[1] === "W" || parts[1] === "W2" || parts[1] === "W3") {
       return {
         isWrongRetest: true,
         isPrepExam: false,
-        isV2Spacious: parts[1] === "W2",
+        isV2Spacious: parts[1] === "W2" || parts[1] === "W3",
+        isV3Expanded: parts[1] === "W3",
         erpId: parts[2] === "BLANK" ? "" : String(parts[2] || "").trim(),
         isBlankCard: parts[2] === "BLANK",
         setId: String(parts[3] || "").trim().toUpperCase(),
@@ -858,12 +859,13 @@
         layout: Number(parts[6]) || 30
       };
     }
-    if (parts[1] === "P" || parts[1] === "P2") {
+    if (parts[1] === "P" || parts[1] === "P2" || parts[1] === "P3") {
       const pid = String(parts[3] || "").trim();
       return {
         isWrongRetest: false,
         isPrepExam: true,
-        isV2Spacious: parts[1] === "P2",
+        isV2Spacious: parts[1] === "P2" || parts[1] === "P3",
+        isV3Expanded: parts[1] === "P3",
         erpId: parts[2] === "BLANK" ? "" : String(parts[2] || "").trim(),
         isBlankCard: parts[2] === "BLANK",
         prepSetId: pid,
@@ -876,7 +878,8 @@
     return {
       isWrongRetest: false,
       isPrepExam: false,
-      isV2Spacious: parts[1] === "2",
+      isV2Spacious: parts[1] === "2" || parts[1] === "3",
+      isV3Expanded: parts[1] === "3",
       erpId: parts[2] === "BLANK" ? "" : String(parts[2] || "").trim(),
       isBlankCard: parts[2] === "BLANK",
       secKey: String(parts[3] || "").trim(),
@@ -1123,7 +1126,7 @@
     const pCtx = prevCv.getContext("2d");
     pCtx.drawImage(warpedCanvas, 0, 0);
 
-    function getOmrV2Layout_(rawItems) {
+    function getOmrV2Layout_(rawItems, isV3) {
       const items = Array.isArray(rawItems) ? rawItems : [];
       const mcqList = [], subjList = [];
       items.forEach(function(it) {
@@ -1134,8 +1137,9 @@
       const slots = [];
       if (isAllSubj) {
         if (subjList.length <= 12) {
-          const topY = 234, botY = 1042, stepY = Math.min(92, (botY - topY) / Math.max(1, subjList.length));
-          const boxH = Math.max(44, Math.min(82, stepY - 8));
+          const topY = 234, botY = isV3 ? 1044 : 1042, n = Math.max(1, subjList.length);
+          const stepY = isV3 ? Math.min(200, (botY - topY) / n) : Math.min(92, (botY - topY) / n);
+          const boxH = isV3 ? Math.max(52, Math.min(188, stepY - 10)) : Math.max(44, Math.min(82, stepY - 8));
           for (let i = 0; i < subjList.length; i++) {
             const cy = topY + stepY * (i + 0.5);
             slots.push({ it: subjList[i], kind: "subj", col: 0, cy: cy, rx: OMR_RANGE_COL_X[0], bx0: 136, by0: cy - boxH / 2, bw: 596, bh: boxH, stepY: stepY, radius: 13 });
@@ -1151,18 +1155,21 @@
         return { slots: slots };
       }
       const subjCnt = subjList.length, mcqPerCol = Math.max(1, Math.ceil(mcqList.length / 2));
-      const desiredSubjH = subjCnt === 1 ? 195 : (subjCnt === 2 ? 285 : (subjCnt === 3 ? 330 : Math.min(430, subjCnt * 86 + 34)));
-      const topMcqY = 236, maxMcqAvailH = Math.max(240, (1046 - topMcqY) - desiredSubjH - 18);
-      const mcqStepY = Math.min(44, Math.max(22, maxMcqAvailH / mcqPerCol));
-      const mcqRadius = mcqStepY >= 36 ? 12.5 : (mcqStepY >= 29 ? 10.5 : 8.5);
+      const desiredSubjH = isV3
+        ? (subjCnt === 1 ? 235 : (subjCnt === 2 ? 360 : (subjCnt === 3 ? 450 : Math.min(545, subjCnt * 112 + 36))))
+        : (subjCnt === 1 ? 195 : (subjCnt === 2 ? 285 : (subjCnt === 3 ? 330 : Math.min(430, subjCnt * 86 + 34))));
+      const topMcqY = 236, maxMcqAvailH = Math.max(isV3 ? 216 : 240, (1046 - topMcqY) - desiredSubjH - 18);
+      const mcqCap = isV3 ? (subjCnt >= 3 ? 34 : 38) : 44;
+      const mcqStepY = Math.min(mcqCap, Math.max(22, maxMcqAvailH / mcqPerCol));
+      const mcqRadius = mcqStepY >= 36 ? 12.5 : (mcqStepY >= 29 ? 10.5 : (mcqStepY >= 25 ? 9.5 : 8.5));
       for (let i = 0; i < mcqList.length; i++) {
         const col = i < mcqPerCol ? 0 : 1, row = i % mcqPerCol;
         slots.push({ it: mcqList[i], kind: "mcq", col: col, cy: topMcqY + mcqStepY * (row + 0.5), rx: OMR_RANGE_COL_X[col], stepY: mcqStepY, radius: mcqRadius });
       }
       const dividerY = Math.round(topMcqY + mcqPerCol * mcqStepY + 12);
       const subjStartY = dividerY + 30, subjAvailH = Math.max(90, 1046 - subjStartY);
-      const subjStepY = Math.min(156, subjAvailH / Math.max(1, subjCnt));
-      const subjBoxH = Math.max(46, Math.min(140, subjStepY - 10));
+      const subjStepY = Math.min(isV3 ? 210 : 156, subjAvailH / Math.max(1, subjCnt));
+      const subjBoxH = Math.max(46, Math.min(isV3 ? 196 : 140, subjStepY - 10));
       for (let j = 0; j < subjCnt; j++) {
         const cy = subjStartY + subjStepY * (j + 0.5);
         slots.push({ it: subjList[j], kind: "subj", col: 0, cy: cy, rx: OMR_RANGE_COL_X[0], bx0: 136, by0: cy - subjBoxH / 2, bw: 596, bh: subjBoxH, stepY: subjStepY, radius: 13 });
@@ -1171,7 +1178,7 @@
     }
 
     function cropSubjStrip_(sx, sy, sw, sh, scale) {
-      const sc = Math.min(scale || 1.6, 540 / Math.max(1, sw));
+      const sc = Math.min(scale || 1.6, 600 / Math.max(1, sw));
       const cw = Math.max(1, Math.round(sw * sc));
       const ch = Math.max(1, Math.round(sh * sc));
       const c = document.createElement("canvas");
@@ -1208,12 +1215,13 @@
     const subjPendingNos = [];
     let warnCount = 0;
     const isV2Spacious = Boolean(qrMeta && qrMeta.isV2Spacious);
+    const isV3Expanded = Boolean(qrMeta && qrMeta.isV3Expanded);
     let rangeMarked = false;
     let ranges = [[fromNo, toNo]];
     let effFromNo = fromNo, effToNo = toNo;
 
     if (isV2Spacious) {
-      const lay = getOmrV2Layout_(rangeItems);
+      const lay = getOmrV2Layout_(rangeItems, isV3Expanded);
       const rSamp = lay.slots.map(function(sl) {
         const pLum = Math.max(75, sampleLum_(sl.rx - 14, sl.cy, 3));
         return { n: sl.it.n, rx: sl.rx, cy: sl.cy, sc: measureDark_(sl.rx, sl.cy, 5.8, pLum) };
@@ -1244,7 +1252,7 @@
           pCtx.strokeRect(px + 1, py + 1, pw - 2, ph - 2);
           pCtx.fillStyle = "rgba(99,102,241,0.06)"; pCtx.fillRect(px + 1, py + 1, pw - 2, ph - 2);
           pCtx.setLineDash([]); pCtx.fillStyle = "#4f46e5"; pCtx.font = "800 11px sans-serif"; pCtx.textAlign = "right";
-          pCtx.fillText("✍️단답(넉넉형)", px + pw - 6, py + 14); pCtx.restore();
+          pCtx.fillText(isV3Expanded ? "✍️서술란(광폭)" : "✍️단답(넉넉형)", px + pw - 6, py + 14); pCtx.restore();
           return;
         }
         const iRad = sl.radius * 0.72;
